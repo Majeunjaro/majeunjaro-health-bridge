@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MajeunjaroBridge" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="android:statusBarColor">#0F172A</item>
+    <style name="Theme.MajeunjaroBridge" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/mj_blue</item>
+        <item name="colorSecondary">@color/mj_emerald</item>
+        <item name="android:windowBackground">@color/mj_bg</item>
+        <item name="android:statusBarColor">@color/mj_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MajeunjaroHealthBridge"
+rootProject.name = "MajeunjaroBridge"
 include(":app")

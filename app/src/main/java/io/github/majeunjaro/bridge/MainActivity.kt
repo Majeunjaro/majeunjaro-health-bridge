@@ -1,59 +1,76 @@
 package io.github.majeunjaro.bridge
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Button
+import android.view.Gravity
+import android.view.View
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
-import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.ExerciseSessionRecord
-import androidx.health.connect.client.records.StepsRecord
-import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
-import androidx.health.connect.client.records.WeightRecord
-import androidx.health.connect.client.request.AggregateRequest
-import androidx.health.connect.client.request.ReadRecordsRequest
-import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-    private val prefs by lazy { getSharedPreferences("mj_bridge_prefs", MODE_PRIVATE) }
-    private val defaultUrl = "https://majeunjaro-ai-proxy.myongkkoyariong.workers.dev/health-sync"
+    private val prefs by lazy { getSharedPreferences(HealthSyncHelper.PREFS_NAME, MODE_PRIVATE) }
+    private var selectedRangeDays = 7
+    private var didAutoSyncThisSession = false
 
-    private val requiredPermissions = setOf(
-        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-        HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
-        HealthPermission.getReadPermission(StepsRecord::class),
-        HealthPermission.getReadPermission(WeightRecord::class)
-    )
-
-    private lateinit var etServerUrl: EditText
+    private lateinit var tvStatusBadge: TextView
+    private lateinit var cardPermissionBanner: LinearLayout
+    private lateinit var tvPermissionDetail: TextView
+    private lateinit var layoutCodeSaved: LinearLayout
+    private lateinit var layoutCodeEdit: LinearLayout
+    private lateinit var tvCodeSavedValue: TextView
+    private lateinit var btnToggleCodeEdit: TextView
     private lateinit var etSyncToken: EditText
-    private lateinit var tvStatus: TextView
-    private lateinit var tvPreview: TextView
+    private lateinit var etServerUrl: EditText
+    private lateinit var swIncludeWeight: Switch
+    private lateinit var swIncludeInbody: Switch
+    private lateinit var swAutoOpenSync: Switch
+    private lateinit var swBgSync: Switch
+    private lateinit var btnSyncNow: TextView
+    private lateinit var tvSyncFeedback: TextView
+    private lateinit var tvKpiSteps: TextView
+    private lateinit var tvKpiWeight: TextView
+    private lateinit var tvKpiWorkouts: TextView
+    private lateinit var tvInbodyLine: TextView
+    private lateinit var layoutWorkoutList: LinearLayout
+    private lateinit var tvServerStatus: TextView
+    private lateinit var layoutAdvanced: LinearLayout
+    private lateinit var btnToggleAdvanced: TextView
+
+    private val rangeChips by lazy {
+        listOf(
+            1 to findViewById<TextView>(R.id.chipRange1),
+            7 to findViewById<TextView>(R.id.chipRange7),
+            14 to findViewById<TextView>(R.id.chipRange14),
+            30 to findViewById<TextView>(R.id.chipRange30),
+            90 to findViewById<TextView>(R.id.chipRange90)
+        )
+    }
 
     private val requestPermissions =
-        registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
-            if (granted.containsAll(requiredPermissions)) {
-                tvStatus.text = "모든 헬스 커넥트 권한이 허용되었습니다! 이제 2번을 눌러 테스트해 보세요."
-            } else {
-                tvStatus.text = "일부 권한만 허용됨 (${granted.size}/${requiredPermissions.size}). 설정에서 운동·칼로리·걸음수·체중을 켜주세요."
+        registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+            lifecycleScope.launch {
+                refreshPermissionAndData(autoSync = false)
             }
         }
 
@@ -61,75 +78,178 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        etServerUrl = findViewById(R.id.etServerUrl)
+        tvStatusBadge = findViewById(R.id.tvStatusBadge)
+        cardPermissionBanner = findViewById(R.id.cardPermissionBanner)
+        tvPermissionDetail = findViewById(R.id.tvPermissionDetail)
+        layoutCodeSaved = findViewById(R.id.layoutCodeSaved)
+        layoutCodeEdit = findViewById(R.id.layoutCodeEdit)
+        tvCodeSavedValue = findViewById(R.id.tvCodeSavedValue)
+        btnToggleCodeEdit = findViewById(R.id.btnToggleCodeEdit)
         etSyncToken = findViewById(R.id.etSyncToken)
-        tvStatus = findViewById(R.id.tvStatus)
-        tvPreview = findViewById(R.id.tvPreview)
+        etServerUrl = findViewById(R.id.etServerUrl)
+        swIncludeWeight = findViewById(R.id.swIncludeWeight)
+        swIncludeInbody = findViewById(R.id.swIncludeInbody)
+        swAutoOpenSync = findViewById(R.id.swAutoOpenSync)
+        swBgSync = findViewById(R.id.swBgSync)
+        btnSyncNow = findViewById(R.id.btnSyncNow)
+        tvSyncFeedback = findViewById(R.id.tvSyncFeedback)
+        tvKpiSteps = findViewById(R.id.tvKpiSteps)
+        tvKpiWeight = findViewById(R.id.tvKpiWeight)
+        tvKpiWorkouts = findViewById(R.id.tvKpiWorkouts)
+        tvInbodyLine = findViewById(R.id.tvInbodyLine)
+        layoutWorkoutList = findViewById(R.id.layoutWorkoutList)
+        tvServerStatus = findViewById(R.id.tvServerStatus)
+        layoutAdvanced = findViewById(R.id.layoutAdvanced)
+        btnToggleAdvanced = findViewById(R.id.btnToggleAdvanced)
 
-        etServerUrl.setText(prefs.getString("server_url", defaultUrl))
-        etSyncToken.setText(prefs.getString("sync_token", ""))
+        // Load saved preferences
+        selectedRangeDays = prefs.getInt("range_days", 7)
+        etServerUrl.setText(prefs.getString("server_url", HealthSyncHelper.DEFAULT_URL))
+        val savedCode = prefs.getString("sync_token", "").orEmpty().trim().uppercase()
+        etSyncToken.setText(savedCode)
+        swIncludeWeight.isChecked = prefs.getBoolean("include_weight", true)
+        swIncludeInbody.isChecked = prefs.getBoolean("include_inbody", true)
+        swAutoOpenSync.isChecked = prefs.getBoolean("auto_open_sync", true)
+        swBgSync.isChecked = prefs.getBoolean("bg_sync", false)
 
-        findViewById<Button>(R.id.btnPermission).setOnClickListener {
+        updateCodeCardUI(savedCode, editing = savedCode.isEmpty())
+        updateRangeChipsUI()
+        updateLastSyncLabel()
+
+        // Wire range chips
+        rangeChips.forEach { (days, chip) ->
+            chip.setOnClickListener {
+                selectedRangeDays = days
+                savePrefs()
+                updateRangeChipsUI()
+                lifecycleScope.launch { refreshPermissionAndData(autoSync = false) }
+            }
+        }
+
+        // Wire code save / change
+        findViewById<TextView>(R.id.btnSaveCode).setOnClickListener {
+            val code = etSyncToken.text.toString().trim().uppercase()
+            etSyncToken.setText(code)
             savePrefs()
+            updateCodeCardUI(code, editing = code.isEmpty())
+            tvSyncFeedback.text = if (code.isNotEmpty()) "연동 코드 저장됨: $code" else "연동 코드를 입력해 주세요."
+        }
+        btnToggleCodeEdit.setOnClickListener {
+            updateCodeCardUI(prefs.getString("sync_token", "").orEmpty(), editing = true)
+        }
+
+        // Wire switches
+        swIncludeWeight.setOnCheckedChangeListener { _, _ -> savePrefs(); refreshPreviewOnly() }
+        swIncludeInbody.setOnCheckedChangeListener { _, _ -> savePrefs(); refreshPreviewOnly() }
+        swAutoOpenSync.setOnCheckedChangeListener { _, _ -> savePrefs() }
+        swBgSync.setOnCheckedChangeListener { _, checked ->
+            savePrefs()
+            scheduleBackgroundSync(checked)
+            if (checked) {
+                requestPermissions.launch(getDesiredPermissions())
+            }
+        }
+
+        // Wire permission banner
+        findViewById<TextView>(R.id.btnGrantPermission).setOnClickListener {
             val client = getHealthConnectClientOrNotify() ?: return@setOnClickListener
             lifecycleScope.launch {
+                val desired = getDesiredPermissions()
                 val granted = client.permissionController.getGrantedPermissions()
-                if (granted.containsAll(requiredPermissions)) {
-                    tvStatus.text = "이미 모든 권한이 허용되어 있습니다."
+                if (!granted.containsAll(desired)) {
+                    requestPermissions.launch(desired)
                 } else {
-                    requestPermissions.launch(requiredPermissions)
+                    refreshPermissionAndData(autoSync = false)
                 }
             }
         }
 
-        findViewById<Button>(R.id.btnPreview).setOnClickListener {
+        // Wire actions
+        btnSyncNow.setOnClickListener {
             savePrefs()
-            val client = getHealthConnectClientOrNotify() ?: return@setOnClickListener
-            lifecycleScope.launch {
-                tvStatus.text = "최근 7일 기록을 읽는 중..."
-                try {
-                    val payload = readHealthData(client)
-                    tvPreview.text = formatPreview(payload)
-                    val count = payload.getJSONArray("workouts").length()
-                    tvStatus.text = "읽기 완료! 운동 ${count}건 확인됨."
-                } catch (e: Exception) {
-                    tvStatus.text = "읽기 실패: ${e.message}"
-                }
-            }
+            lifecycleScope.launch { syncNow() }
+        }
+        findViewById<TextView>(R.id.btnRefreshPreview).setOnClickListener {
+            refreshPreviewOnly()
+        }
+        btnToggleAdvanced.setOnClickListener {
+            val show = layoutAdvanced.visibility != View.VISIBLE
+            layoutAdvanced.visibility = if (show) View.VISIBLE else View.GONE
+            btnToggleAdvanced.text = if (show) "고급 설정 ▴" else "고급 설정 ▾"
         }
 
-        findViewById<Button>(R.id.btnSync).setOnClickListener {
-            savePrefs()
-            val client = getHealthConnectClientOrNotify() ?: return@setOnClickListener
-            val urlStr = etServerUrl.text.toString().trim()
-            if (urlStr.isEmpty()) {
-                tvStatus.text = "전송 서버 주소를 입력해 주세요."
-                return@setOnClickListener
-            }
-            lifecycleScope.launch {
-                tvStatus.text = "데이터 읽는 중..."
-                try {
-                    val payload = readHealthData(client)
-                    tvPreview.text = formatPreview(payload)
-                    tvStatus.text = "서버로 전송 중..."
-                    val (code, body) = postJson(urlStr, payload.toString())
-                    if (code in 200..299) {
-                        tvStatus.text = "전송 성공 (HTTP $code)!\n$body"
-                    } else {
-                        tvStatus.text = "전송 응답 (HTTP $code): 아직 서버 /health-sync 엔드포인트 연결 전일 수 있습니다.\n$body"
-                    }
-                } catch (e: Exception) {
-                    tvStatus.text = "전송 실패: ${e.message}"
-                }
-            }
+        lifecycleScope.launch {
+            refreshPermissionAndData(autoSync = true)
         }
+    }
+
+    private fun getDesiredPermissions(): Set<String> {
+        val set = mutableSetOf<String>()
+        set.addAll(HealthSyncHelper.basePermissions)
+        if (swIncludeInbody.isChecked) set.addAll(HealthSyncHelper.inbodyPermissions)
+        if (selectedRangeDays > 30) set.add(HealthSyncHelper.PERM_HISTORY)
+        if (swBgSync.isChecked) set.add(HealthSyncHelper.PERM_BACKGROUND)
+        return set
     }
 
     private fun savePrefs() {
         prefs.edit()
-            .putString("server_url", etServerUrl.text.toString().trim())
-            .putString("sync_token", etSyncToken.text.toString().trim())
+            .putInt("range_days", selectedRangeDays)
+            .putString("server_url", etServerUrl.text.toString().trim().ifEmpty { HealthSyncHelper.DEFAULT_URL })
+            .putString("sync_token", etSyncToken.text.toString().trim().uppercase())
+            .putBoolean("include_weight", swIncludeWeight.isChecked)
+            .putBoolean("include_inbody", swIncludeInbody.isChecked)
+            .putBoolean("auto_open_sync", swAutoOpenSync.isChecked)
+            .putBoolean("bg_sync", swBgSync.isChecked)
             .apply()
+    }
+
+    private fun updateCodeCardUI(code: String, editing: Boolean) {
+        if (code.isNotEmpty() && !editing) {
+            layoutCodeSaved.visibility = View.VISIBLE
+            layoutCodeEdit.visibility = View.GONE
+            btnToggleCodeEdit.visibility = View.VISIBLE
+            tvCodeSavedValue.text = code
+        } else {
+            layoutCodeSaved.visibility = View.GONE
+            layoutCodeEdit.visibility = View.VISIBLE
+            btnToggleCodeEdit.visibility = View.GONE
+        }
+    }
+
+    private fun updateRangeChipsUI() {
+        rangeChips.forEach { (days, chip) ->
+            if (days == selectedRangeDays) {
+                chip.setBackgroundResource(R.drawable.bg_chip_active)
+                chip.setTextColor(Color.WHITE)
+            } else {
+                chip.setBackgroundResource(R.drawable.bg_chip_idle)
+                chip.setTextColor(Color.parseColor("#64748B"))
+            }
+        }
+    }
+
+    private fun updateLastSyncLabel() {
+        val last = prefs.getString("last_sync_at", null)
+        val stored = prefs.getInt("last_server_stored", -1)
+        tvSyncFeedback.text = if (last != null) "마지막 동기화: $last" else "마지막 동기화: 기록 없음"
+        tvServerStatus.text = if (stored >= 0) {
+            "서버 동기화 상태: 총 ${stored}건 저장됨 ($last)"
+        } else {
+            "서버 동기화 상태: 아직 전송된 기록 없음"
+        }
+    }
+
+    private fun scheduleBackgroundSync(enabled: Boolean) {
+        val wm = WorkManager.getInstance(this)
+        if (!enabled) {
+            wm.cancelUniqueWork("mj_daily_health_sync")
+            return
+        }
+        val req = PeriodicWorkRequestBuilder<DailySyncWorker>(24, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        wm.enqueueUniquePeriodicWork("mj_daily_health_sync", ExistingPeriodicWorkPolicy.UPDATE, req)
     }
 
     private fun getHealthConnectClientOrNotify(): HealthConnectClient? {
@@ -137,143 +257,219 @@ class MainActivity : AppCompatActivity() {
         return when (status) {
             HealthConnectClient.SDK_AVAILABLE -> HealthConnectClient.getOrCreate(this)
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
-                tvStatus.text = "헬스 커넥트 앱 설치 또는 업데이트가 필요합니다."
-                val uri = Uri.parse("market://details?id=com.google.android.apps.healthdata")
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                tvStatusBadge.text = "설치 필요"
+                tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_warn)
+                tvStatusBadge.setTextColor(Color.parseColor("#B45309"))
+                tvSyncFeedback.text = "헬스 커넥트 앱 설치 또는 업데이트가 필요합니다."
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+                }
                 null
             }
             else -> {
-                tvStatus.text = "이 기기에서는 헬스 커넥트를 사용할 수 없습니다."
+                tvStatusBadge.text = "미지원"
+                tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_warn)
+                tvStatusBadge.setTextColor(Color.parseColor("#B45309"))
+                tvSyncFeedback.text = "이 기기에서는 헬스 커넥트를 사용할 수 없습니다."
                 null
             }
         }
     }
 
-    private suspend fun readHealthData(client: HealthConnectClient): JSONObject = withContext(Dispatchers.IO) {
-        val zone = ZoneId.systemDefault()
-        val now = Instant.now()
-        val sevenDaysAgo = now.minus(7, ChronoUnit.DAYS)
-        val todayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+    private fun refreshPreviewOnly() {
+        lifecycleScope.launch { refreshPermissionAndData(autoSync = false) }
+    }
 
-        val sessions = client.readRecords(
-            ReadRecordsRequest(
-                recordType = ExerciseSessionRecord::class,
-                timeRangeFilter = TimeRangeFilter.between(sevenDaysAgo, now)
+    private suspend fun refreshPermissionAndData(autoSync: Boolean) {
+        val client = getHealthConnectClientOrNotify() ?: return
+        val granted = runCatching { client.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+        val hasBase = granted.containsAll(HealthSyncHelper.basePermissions)
+        val missingHistory = selectedRangeDays > 30 && !granted.contains(HealthSyncHelper.PERM_HISTORY)
+
+        if (!hasBase) {
+            cardPermissionBanner.visibility = View.VISIBLE
+            tvPermissionDetail.text = "운동·걸음 수·체중을 읽으려면 헬스 커넥트 권한을 허용해 주세요."
+            tvStatusBadge.text = "권한 필요"
+            tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_warn)
+            tvStatusBadge.setTextColor(Color.parseColor("#B45309"))
+            return
+        }
+
+        if (missingHistory) {
+            cardPermissionBanner.visibility = View.VISIBLE
+            tvPermissionDetail.text = "3개월치 과거 기록을 읽으려면 과거 데이터 권한이 필요합니다. (미허용 시 최근 30일만 읽음)"
+        } else {
+            cardPermissionBanner.visibility = View.GONE
+        }
+
+        val token = prefs.getString("sync_token", "").orEmpty().trim()
+        if (token.isNotEmpty()) {
+            tvStatusBadge.text = "연결됨"
+            tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_ok)
+            tvStatusBadge.setTextColor(Color.parseColor("#059669"))
+        } else {
+            tvStatusBadge.text = "코드 필요"
+            tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_idle)
+            tvStatusBadge.setTextColor(Color.parseColor("#64748B"))
+        }
+
+        try {
+            val payload = HealthSyncHelper.readPayload(
+                this, client, selectedRangeDays, swIncludeWeight.isChecked, swIncludeInbody.isChecked, token
             )
-        ).records
+            renderSummary(payload)
 
-        val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(zone)
-        val workoutsJson = JSONArray()
-
-        for (session in sessions.sortedByDescending { it.startTime }) {
-            val minutes = ChronoUnit.MINUTES.between(session.startTime, session.endTime).coerceAtLeast(1)
-            val kcal = runCatching {
-                val agg = client.aggregate(
-                    AggregateRequest(
-                        metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
-                        timeRangeFilter = TimeRangeFilter.between(session.startTime, session.endTime)
-                    )
-                )
-                agg[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories?.toInt() ?: 0
-            }.getOrDefault(0)
-
-            val obj = JSONObject().apply {
-                put("externalId", session.metadata.id)
-                put("date", dateFmt.format(session.startTime))
-                put("startTime", session.startTime.toString())
-                put("endTime", session.endTime.toString())
-                put("typeCode", session.exerciseType)
-                put("name", session.title?.takeIf { it.isNotBlank() } ?: mapExerciseType(session.exerciseType))
-                put("durationMin", minutes)
-                put("calories", kcal)
-                put("source", session.metadata.dataOrigin.packageName)
+            if (autoSync && !didAutoSyncThisSession && swAutoOpenSync.isChecked && token.isNotEmpty()) {
+                didAutoSyncThisSession = true
+                syncNow(payload)
             }
-            workoutsJson.put(obj)
+        } catch (e: Exception) {
+            tvSyncFeedback.text = "기록 읽기 오류: ${e.message}"
         }
+    }
 
-        val todaySteps = runCatching {
-            val agg = client.aggregate(
-                AggregateRequest(
-                    metrics = setOf(StepsRecord.COUNT_TOTAL),
-                    timeRangeFilter = TimeRangeFilter.between(todayStart, now)
-                )
+    private suspend fun syncNow(existingPayload: JSONObject? = null) {
+        val token = prefs.getString("sync_token", "").orEmpty().trim()
+        if (token.isEmpty()) {
+            updateCodeCardUI("", editing = true)
+            tvSyncFeedback.text = "먼저 마즌자로 운동 탭에서 발급받은 연동 코드를 입력·저장해 주세요."
+            return
+        }
+        val client = getHealthConnectClientOrNotify() ?: return
+        val url = prefs.getString("server_url", HealthSyncHelper.DEFAULT_URL).orEmpty().trim()
+
+        btnSyncNow.isEnabled = false
+        btnSyncNow.text = "동기화 중..."
+        try {
+            val payload = existingPayload ?: HealthSyncHelper.readPayload(
+                this, client, selectedRangeDays, swIncludeWeight.isChecked, swIncludeInbody.isChecked, token
             )
-            agg[StepsRecord.COUNT_TOTAL] ?: 0L
-        }.getOrDefault(0L)
-
-        val latestWeightKg = runCatching {
-            val weights = client.readRecords(
-                ReadRecordsRequest(
-                    recordType = WeightRecord::class,
-                    timeRangeFilter = TimeRangeFilter.between(now.minus(30, ChronoUnit.DAYS), now)
-                )
-            ).records
-            weights.maxByOrNull { it.time }?.weight?.inKilograms
-        }.getOrNull()
-
-        JSONObject().apply {
-            put("syncToken", etSyncToken.text.toString().trim())
-            put("syncedAt", now.toString())
-            put("device", "android_health_connect")
-            put("todaySteps", todaySteps)
-            put("latestWeightKg", latestWeightKg ?: JSONObject.NULL)
-            put("workouts", workoutsJson)
+            renderSummary(payload)
+            val (code, body) = HealthSyncHelper.postJson(url, payload.toString())
+            if (code in 200..299) {
+                val stamp = SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date())
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val stored = json?.optInt("totalStored", -1) ?: -1
+                val sentCount = payload.getJSONArray("workouts").length()
+                prefs.edit()
+                    .putString("last_sync_at", stamp)
+                    .putInt("last_server_stored", stored)
+                    .apply()
+                tvStatusBadge.text = "연결됨"
+                tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_ok)
+                tvStatusBadge.setTextColor(Color.parseColor("#059669"))
+                val limitNote = if (payload.optBoolean("historyLimited")) " (권한 미허용으로 30일까지만)" else ""
+                tvSyncFeedback.text = "동기화 완료 ($stamp) · 운동 ${sentCount}건 전송$limitNote"
+                tvServerStatus.text = if (stored >= 0) {
+                    "서버 동기화 상태: 총 ${stored}건 저장됨 ($stamp)"
+                } else {
+                    "서버 동기화 상태: 전송 완료 ($stamp)"
+                }
+            } else {
+                val msg = runCatching { JSONObject(body).optString("message", body) }.getOrDefault(body)
+                tvSyncFeedback.text = "전송 실패 (HTTP $code): $msg"
+            }
+        } catch (e: Exception) {
+            tvSyncFeedback.text = "전송 오류: ${e.message}"
+        } finally {
+            btnSyncNow.isEnabled = true
+            btnSyncNow.text = "지금 동기화"
         }
     }
 
-    private suspend fun postJson(urlStr: String, jsonBody: String): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 10000
-            readTimeout = 15000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-        }
-        conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-        conn.disconnect()
-        code to text
-    }
+    private fun renderSummary(payload: JSONObject) {
+        val nf = NumberFormat.getNumberInstance(Locale.KOREA)
+        val steps = payload.optLong("todaySteps", 0)
+        tvKpiSteps.text = "${nf.format(steps)}보"
 
-    private fun formatPreview(payload: JSONObject): String {
-        val sb = StringBuilder()
-        sb.appendLine("오늘 걸음 수: ${payload.optLong("todaySteps", 0)}보")
-        if (!payload.isNull("latestWeightKg")) {
-            sb.appendLine("최근 체중: ${"%.1f".format(payload.optDouble("latestWeightKg"))} kg")
+        tvKpiWeight.text = if (!payload.isNull("latestWeightKg")) {
+            "${"%.1f".format(payload.optDouble("latestWeightKg"))}kg"
+        } else {
+            "-"
         }
+
         val workouts = payload.getJSONArray("workouts")
-        sb.appendLine("최근 7일 운동: ${workouts.length()}건")
-        sb.appendLine("------------------------------")
+        tvKpiWorkouts.text = "${workouts.length()}건"
+
+        val inbodyParts = mutableListOf<String>()
+        if (!payload.isNull("latestBodyFatPct")) {
+            inbodyParts.add("체지방 ${"%.1f".format(payload.optDouble("latestBodyFatPct"))}%")
+        }
+        if (!payload.isNull("latestLeanMassKg")) {
+            inbodyParts.add("제지방 ${"%.1f".format(payload.optDouble("latestLeanMassKg"))}kg")
+        }
+        if (!payload.isNull("latestBmrKcal")) {
+            inbodyParts.add("BMR ${nf.format(payload.optInt("latestBmrKcal"))}kcal")
+        }
+        if (inbodyParts.isNotEmpty()) {
+            tvInbodyLine.visibility = View.VISIBLE
+            tvInbodyLine.text = "인바디(기기 제공): ${inbodyParts.joinToString(" · ")}"
+        } else {
+            tvInbodyLine.visibility = View.GONE
+        }
+
+        // Group same date + same name into clean single rows
+        data class GroupKey(val date: String, val name: String)
+        data class GroupAgg(var count: Int = 0, var minutes: Int = 0, var kcal: Int = 0)
+        val grouped = linkedMapOf<GroupKey, GroupAgg>()
         for (i in 0 until workouts.length()) {
             val w = workouts.getJSONObject(i)
-            sb.appendLine("${w.getString("date")} | ${w.getString("name")} | ${w.getInt("durationMin")}분 | ${w.getInt("calories")} kcal")
+            val key = GroupKey(w.getString("date"), w.getString("name"))
+            val agg = grouped.getOrPut(key) { GroupAgg() }
+            agg.count += 1
+            agg.minutes += w.optInt("durationMin", 0)
+            agg.kcal += w.optInt("calories", 0)
         }
-        return sb.toString()
-    }
 
-    private fun mapExerciseType(type: Int): String = when (type) {
-        ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "걷기"
-        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING -> "러닝"
-        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL -> "러닝머신"
-        ExerciseSessionRecord.EXERCISE_TYPE_BIKING -> "자전거"
-        ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY -> "실내 자전거"
-        ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING -> "웨이트 트레이닝"
-        ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING -> "근력 운동"
-        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
-        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER -> "수영"
-        ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> "등산"
-        ExerciseSessionRecord.EXERCISE_TYPE_PILATES -> "필라테스"
-        ExerciseSessionRecord.EXERCISE_TYPE_YOGA -> "요가"
-        ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL -> "일립티컬"
-        ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING,
-        ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE -> "천국의 계단(스텝밀)"
-        ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING -> "고강도 인터벌(HIIT)"
-        ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON -> "배드민턴"
-        ExerciseSessionRecord.EXERCISE_TYPE_TENNIS -> "테니스"
-        ExerciseSessionRecord.EXERCISE_TYPE_GOLF -> "골프"
-        ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING -> "스트레칭"
-        else -> "기타 운동"
+        layoutWorkoutList.removeAllViews()
+        if (grouped.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "선택한 기간에 헬스 커넥트 운동 기록이 없습니다."
+                textSize = 12f
+                setTextColor(Color.parseColor("#64748B"))
+                gravity = Gravity.CENTER
+                setPadding(16, 28, 16, 28)
+            }
+            layoutWorkoutList.addView(empty)
+            return
+        }
+
+        grouped.entries.take(8).forEach { (key, agg) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_row)
+                setPadding(28, 22, 28, 22)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 12 }
+            }
+            val left = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val titleTxt = if (agg.count >= 2) "${key.name} (${agg.count}회)" else key.name
+            left.addView(TextView(this).apply {
+                text = titleTxt
+                textSize = 13f
+                setTextColor(Color.parseColor("#0F172A"))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            left.addView(TextView(this).apply {
+                text = key.date
+                textSize = 11f
+                setTextColor(Color.parseColor("#64748B"))
+            })
+            val right = TextView(this).apply {
+                text = "${agg.minutes}분 · ${nf.format(agg.kcal)}kcal"
+                textSize = 12f
+                setTextColor(Color.parseColor("#1D63ED"))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            row.addView(left)
+            row.addView(right)
+            layoutWorkoutList.addView(row)
+        }
     }
 }

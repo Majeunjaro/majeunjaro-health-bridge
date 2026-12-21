@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mj_blue">#1D63ED</color>
+    <color name="mj_blue_dark">#154EC2</color>
+    <color name="mj_blue_soft">#EFF6FF</color>
+    <color name="mj_emerald">#059669</color>
+    <color name="mj_emerald_soft">#ECFDF5</color>
+    <color name="mj_amber">#B45309</color>
+    <color name="mj_amber_soft">#FFFBEB</color>
+    <color name="mj_bg">#F8FAFC</color>
+    <color name="mj_card">#FFFFFF</color>
+    <color name="mj_border">#E2E8F0</color>
+    <color name="mj_ink">#0F172A</color>
+    <color name="mj_muted">#64748B</color>
+</resources>

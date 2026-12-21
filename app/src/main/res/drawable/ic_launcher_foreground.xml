@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Minimalist single-arch bridge (deck + arch) -->
+    <path
+        android:pathData="M26,64 Q54,40 82,64 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Diagonal cutout halo for clean brand separation -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="32">
+        <!-- Blue cutout behind barrel -->
+        <path
+            android:fillColor="#1D63ED"
+            android:pathData="M45,35 C45,32 47,30 50,30 L58,30 C61,30 63,32 63,35 L63,65 C63,68 60,70 57,70 L51,70 C48,70 45,68 45,65 Z" />
+        <!-- Top plunger button -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M48,26 C48,23.8 49.8,22 52,22 L56,22 C58.2,22 60,23.8 60,26 L60,29 C60,30.7 58.7,32 57,32 L51,32 C49.3,32 48,30.7 48,29 Z" />
+        <!-- Main rounded pen barrel -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M48,38 C48,35.2 50.2,33 53,33 L55,33 C57.8,33 60,35.2 60,38 L60,60 C60,62.2 58.2,64 56,64 L52,64 C49.8,64 48,62.2 48,60 Z" />
+        <!-- Tapered cone -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M49.5,63 L58.5,63 L56,72 L52,72 Z" />
+        <!-- Short rounded needle tip -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M52.7,71.5 L55.3,71.5 L55.3,77.5 C55.3,78.4 54.6,79 54,79 C53.4,79 52.7,78.4 52.7,77.5 Z" />
+    </group>
+</vector>
