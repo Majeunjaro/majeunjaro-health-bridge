@@ -9,41 +9,27 @@
 
 ## 설치 방법
 
-1. 오른쪽 **Releases** (또는 [최신 버전 바로가기](https://github.com/Majeunjaro/majeunjaro-health-bridge/releases/latest))에서 **`majeunjaro-bridge.apk`**를 내려받습니다.
-2. 파일을 눌러 설치합니다.
-3. 마즌자로 웹(`운동` 탭 또는 계정 설정 창)에서 **연동 코드(`MJ-XXXXXX`)**를 발급받아 앱에 입력합니다.
-4. 헬스 커넥트 권한을 모두 허용하고 **지금 동기화**를 누릅니다.
+1. [**majeunjaro-bridge.apk 바로 다운로드**](https://github.com/Majeunjaro/majeunjaro-health-bridge/releases/latest/download/majeunjaro-bridge.apk)를 눌러 내려받습니다.
+   - Releases 페이지에서 직접 받을 때는 `Assets` 안의 **`majeunjaro-bridge.apk`**만 누르세요. (`Source code (zip)` / `(tar.gz)`는 소스코드라 설치 파일이 아닙니다.)
+2. 다운로드한 **`majeunjaro-bridge.apk`** 파일을 눌러 설치합니다.
+3. 설치가 끝나면 브라우저 **왼쪽 상단(뒤로가기/탭 전환)**을 눌러 **마즌자로 웹으로 돌아옵니다.**
+4. 마즌자로 `운동` 탭 또는 계정 설정 창에서 **`MJ-`로 시작하는 연동 코드**를 발급받아 브릿지 앱에 입력합니다.
+5. 헬스 커넥트 권한을 모두 허용하고 **지금 동기화**를 누른 뒤, 마즌자로 웹에서 **🔄 가져오기**를 누르면 완료됩니다.
 
 ## ⚠️ 설치 · 사용 중 자주 막히는 문제
 
-- **“출처를 알 수 없는 앱” 차단**
-  - 설치 안내 창의 **설정 → 이 출처 허용**을 켠 뒤 다시 설치하세요.
-- **2~3분 멈추다가 “앱이 설치되지 않음” (Google Play 프로텍트)**
-  - **Play 스토어 → 우측 상단 프로필 → Play 프로텍트 → 설정(톱니바퀴) → “Play 프로텍트로 앱 검사”**를 잠시 끄고 설치하세요.
-  - 설치가 끝나면 다시 켜셔도 앱은 정상 작동합니다.
-- **기존 버전 위에 업데이트가 안 될 때**
-  - 고정 서명 키가 적용되기 전 버전과 서명이 다를 수 있습니다. **기존 브릿지 앱을 삭제**하고 새 APK를 설치해 주세요.
-- **“헬스 커넥트” 앱이 안 보일 때**
-  - 안드로이드 14 이상에서는 시스템에 내장되어 앱 아이콘이 없습니다. **휴대폰 설정 → 검색창에 `헬스 커넥트`**를 입력해 들어가세요.
-- **체지방 · BMR(인바디)이 안 넘어올 때**
-  - 사용 중인 체중계 앱의 **타사 앱 데이터 동기화**에서 **헬스 커넥트**가 켜져 있는지 확인하세요. 보통 연동한 시점 **이후 새로 측정한 값**부터 헬스 커넥트로 전달됩니다.
+- **“출처를 알 수 없는 앱” 차단**: 설치 알림의 **설정 → 이 출처 허용**을 켠 뒤 다시 설치하세요.
+- **2~3분 멈추다가 “앱이 설치되지 않음” (Google Play 프로텍트)**: **Play 스토어 → 우측 상단 프로필 → Play 프로텍트 → 설정(톱니바퀴) → “Play 프로텍트로 앱 검사”**를 잠시 끄고 설치하세요. 설치 후 다시 켜셔도 됩니다.
+- **기존 버전 위에 업데이트 실패**: 고정 서명 키가 적용되기 전 버전과 서명이 다를 수 있습니다. **기존 브릿지 앱을 삭제**하고 새 APK를 설치해 주세요.
+- **“헬스 커넥트” 앱이 안 보일 때**: 안드로이드 14 이상은 별도 앱 아이콘이 없습니다. **휴대폰 설정 → 검색창에 `헬스 커넥트`**를 입력해 들어가세요.
+- **체지방 · BMR(인바디)이 안 넘어올 때**: 체중계 앱의 **타사 앱 데이터 동기화**에서 **헬스 커넥트**가 켜져 있는지 확인하세요. 보통 연동 이후 새로 측정한 값부터 전달됩니다.
 
 ## 자동 릴리즈 · 고정 서명 키 (관리자용)
 
 ### 자동 Releases 업로드
-GitHub 저장소에서 `v0.4.0`처럼 **`v`로 시작하는 태그**를 만들면 GitHub Actions가 APK를 빌드해 Releases에 자동으로 첨부합니다.
+`v0.4.0`처럼 **`v`로 시작하는 태그**를 만들면 GitHub Actions가 **`majeunjaro-bridge.apk`**를 빌드해 Releases에 자동으로 첨부합니다.
 
 ### 고정 서명 키 설정 (덮어쓰기 업데이트 지원)
-한 번만 키를 만들어 GitHub **Settings → Secrets and variables → Actions**에 아래 4개를 등록하면, 이후 버전부터는 앱을 삭제하지 않고 덮어쓰기 업데이트가 됩니다.
+GitHub **Settings → Secrets and variables → Actions**에 아래 4개를 등록하면, 이후 버전부터는 앱을 삭제하지 않고 덮어쓰기 업데이트가 됩니다.
 
-```bash
-keytool -genkeypair -v -keystore upload-keystore.jks   -keyalg RSA -keysize 2048 -validity 10000 -alias majeunjaro
-base64 -w 0 upload-keystore.jks   # → KEYSTORE_BASE64
-```
-
-- `KEYSTORE_BASE64`: 위 base64 문자열
-- `KEYSTORE_PASSWORD`: keystore 비밀번호
-- `KEY_ALIAS`: `majeunjaro`
-- `KEY_PASSWORD`: key 비밀번호
-
-> ⚠️ `.jks` 파일은 저장소에 절대 커밋하지 마세요.
+- `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
