@@ -50,13 +50,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" sign \
-            --ks app/upload-keystore.jks \
-            --ks-pass "env:KEYSTORE_PASSWORD" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --key-pass "env:KEY_PASSWORD" \
-            --out app/build/outputs/apk/debug/majeunjaro-bridge.apk \
-            app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" sign             --ks app/upload-keystore.jks             --ks-pass "env:KEYSTORE_PASSWORD"             --ks-key-alias "$KEY_ALIAS"             --key-pass "env:KEY_PASSWORD"             --out app/build/outputs/apk/debug/majeunjaro-bridge.apk             app/build/outputs/apk/debug/app-debug.apk
 
       - name: Prepare APK filename
         run: |
