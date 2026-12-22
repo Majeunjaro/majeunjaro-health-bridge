@@ -110,17 +110,14 @@ object HealthSyncHelper {
             agg[StepsRecord.COUNT_TOTAL] ?: 0L
         }.getOrDefault(0L)
 
+        val weightByDate = mutableMapOf<String, WeightRecord>()
         var latestWeightKg: Double? = null
         var latestWeightDate: String? = null
         if (includeWeight) {
-            val weights = runCatching {
-                client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = WeightRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(start, now)
-                    )
-                ).records
-            }.getOrDefault(emptyList())
+            val weights = readAllWeights(client, start, now)
+            for (rec in weights.sortedBy { it.time }) {
+                weightByDate[dateFmt.format(rec.time)] = rec
+            }
             val latest = weights.maxByOrNull { it.time }
             if (latest != null) {
                 latestWeightKg = latest.weight.inKilograms
@@ -128,6 +125,9 @@ object HealthSyncHelper {
             }
         }
 
+        val bodyFatByDate = mutableMapOf<String, BodyFatRecord>()
+        val leanByDate = mutableMapOf<String, LeanBodyMassRecord>()
+        val bmrByDate = mutableMapOf<String, BasalMetabolicRateRecord>()
         var latestBodyFatPct: Double? = null
         var latestLeanMassKg: Double? = null
         var latestBmrKcal: Int? = null
@@ -135,27 +135,49 @@ object HealthSyncHelper {
             if (granted.contains(HealthPermission.getReadPermission(BodyFatRecord::class))) {
                 val recs = runCatching {
                     client.readRecords(
-                        ReadRecordsRequest(BodyFatRecord::class, TimeRangeFilter.between(start, now))
+                        ReadRecordsRequest(BodyFatRecord::class, TimeRangeFilter.between(start, now), pageSize = 1000)
                     ).records
                 }.getOrDefault(emptyList())
+                for (r in recs.sortedBy { it.time }) bodyFatByDate[dateFmt.format(r.time)] = r
                 latestBodyFatPct = recs.maxByOrNull { it.time }?.percentage?.value
             }
             if (granted.contains(HealthPermission.getReadPermission(LeanBodyMassRecord::class))) {
                 val recs = runCatching {
                     client.readRecords(
-                        ReadRecordsRequest(LeanBodyMassRecord::class, TimeRangeFilter.between(start, now))
+                        ReadRecordsRequest(LeanBodyMassRecord::class, TimeRangeFilter.between(start, now), pageSize = 1000)
                     ).records
                 }.getOrDefault(emptyList())
+                for (r in recs.sortedBy { it.time }) leanByDate[dateFmt.format(r.time)] = r
                 latestLeanMassKg = recs.maxByOrNull { it.time }?.mass?.inKilograms
             }
             if (granted.contains(HealthPermission.getReadPermission(BasalMetabolicRateRecord::class))) {
                 val recs = runCatching {
                     client.readRecords(
-                        ReadRecordsRequest(BasalMetabolicRateRecord::class, TimeRangeFilter.between(start, now))
+                        ReadRecordsRequest(BasalMetabolicRateRecord::class, TimeRangeFilter.between(start, now), pageSize = 1000)
                     ).records
                 }.getOrDefault(emptyList())
+                for (r in recs.sortedBy { it.time }) bmrByDate[dateFmt.format(r.time)] = r
                 latestBmrKcal = recs.maxByOrNull { it.time }?.basalMetabolicRate?.inKilocaloriesPerDay?.toInt()
             }
+        }
+
+        val weightHistoryJson = JSONArray()
+        for (date in weightByDate.keys.sortedDescending()) {
+            val wRec = weightByDate[date] ?: continue
+            val obj = JSONObject().apply {
+                put("date", date)
+                put("weightKg", Math.round(wRec.weight.inKilograms * 10.0) / 10.0)
+                bodyFatByDate[date]?.percentage?.value?.let {
+                    put("bodyFatPct", Math.round(it * 10.0) / 10.0)
+                }
+                leanByDate[date]?.mass?.inKilograms?.let {
+                    put("leanMassKg", Math.round(it * 10.0) / 10.0)
+                }
+                bmrByDate[date]?.basalMetabolicRate?.inKilocaloriesPerDay?.toInt()?.let {
+                    put("bmrKcal", it)
+                }
+            }
+            weightHistoryJson.put(obj)
         }
 
         JSONObject().apply {
@@ -171,8 +193,35 @@ object HealthSyncHelper {
             put("latestBodyFatPct", latestBodyFatPct ?: JSONObject.NULL)
             put("latestLeanMassKg", latestLeanMassKg ?: JSONObject.NULL)
             put("latestBmrKcal", latestBmrKcal ?: JSONObject.NULL)
+            put("weightHistory", weightHistoryJson)
             put("workouts", workoutsJson)
         }
+    }
+
+    private suspend fun readAllWeights(
+        client: HealthConnectClient,
+        start: Instant,
+        end: Instant
+    ): List<WeightRecord> {
+        val result = mutableListOf<WeightRecord>()
+        var pageToken: String? = null
+        var pages = 0
+        do {
+            val resp = runCatching {
+                client.readRecords(
+                    ReadRecordsRequest(
+                        recordType = WeightRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(start, end),
+                        pageSize = 1000,
+                        pageToken = pageToken
+                    )
+                )
+            }.getOrNull() ?: break
+            result.addAll(resp.records)
+            pageToken = resp.pageToken
+            pages++
+        } while (!pageToken.isNullOrEmpty() && pages < 5)
+        return result
     }
 
     suspend fun postJson(urlStr: String, jsonBody: String): Pair<Int, String> = withContext(Dispatchers.IO) {

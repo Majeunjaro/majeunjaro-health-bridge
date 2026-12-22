@@ -63,7 +63,8 @@ class MainActivity : AppCompatActivity() {
             7 to findViewById<TextView>(R.id.chipRange7),
             14 to findViewById<TextView>(R.id.chipRange14),
             30 to findViewById<TextView>(R.id.chipRange30),
-            90 to findViewById<TextView>(R.id.chipRange90)
+            90 to findViewById<TextView>(R.id.chipRange90),
+            365 to findViewById<TextView>(R.id.chipRange365)
         )
     }
 
@@ -391,19 +392,23 @@ class MainActivity : AppCompatActivity() {
         val workouts = payload.getJSONArray("workouts")
         tvKpiWorkouts.text = "${workouts.length()}건"
 
-        val inbodyParts = mutableListOf<String>()
+        val infoParts = mutableListOf<String>()
+        val weightHistoryLen = payload.optJSONArray("weightHistory")?.length() ?: 0
+        if (weightHistoryLen > 0) {
+            infoParts.add("체중 기록 ${weightHistoryLen}일치")
+        }
         if (!payload.isNull("latestBodyFatPct")) {
-            inbodyParts.add("체지방 ${"%.1f".format(payload.optDouble("latestBodyFatPct"))}%")
+            infoParts.add("체지방 ${"%.1f".format(payload.optDouble("latestBodyFatPct"))}%")
         }
         if (!payload.isNull("latestLeanMassKg")) {
-            inbodyParts.add("제지방 ${"%.1f".format(payload.optDouble("latestLeanMassKg"))}kg")
+            infoParts.add("제지방 ${"%.1f".format(payload.optDouble("latestLeanMassKg"))}kg")
         }
         if (!payload.isNull("latestBmrKcal")) {
-            inbodyParts.add("BMR ${nf.format(payload.optInt("latestBmrKcal"))}kcal")
+            infoParts.add("BMR ${nf.format(payload.optInt("latestBmrKcal"))}kcal")
         }
-        if (inbodyParts.isNotEmpty()) {
+        if (infoParts.isNotEmpty()) {
             tvInbodyLine.visibility = View.VISIBLE
-            tvInbodyLine.text = "인바디(기기 제공): ${inbodyParts.joinToString(" · ")}"
+            tvInbodyLine.text = infoParts.joinToString(" · ")
         } else {
             tvInbodyLine.visibility = View.GONE
         }

@@ -307,7 +307,7 @@
                     android:id="@+id/chipRange90"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_chip_idle"
                     android:gravity="center"
@@ -315,7 +315,22 @@
                     android:paddingBottom="7dp"
                     android:text="3개월"
                     android:textColor="@color/mj_muted"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipRange365"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_chip_idle"
+                    android:gravity="center"
+                    android:paddingTop="7dp"
+                    android:paddingBottom="7dp"
+                    android:text="1년"
+                    android:textColor="@color/mj_muted"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
